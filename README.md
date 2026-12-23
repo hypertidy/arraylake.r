@@ -32,7 +32,8 @@ arraylake auth login
 ```
 
 The cached login lasts about an hour. It is refreshed automatically with
-the stored refresh token, and `al_refresh()` forces a refresh.
+the stored refresh token, and `al_refresh()` forces a refresh. Logins are kept
+per endpoint, in the same files the Python client uses.
 
 ## What you can list
 
@@ -63,7 +64,24 @@ sum(walk$tb)
 o <- al_open(org, cat_tab$name[1])
 g <- pizzarr::zarr_open_group(al_pizzarr_store(o))
 g$tree()
+al_unsetenv()  # restore your own AWS_* variables
 ```
+
+## Longer examples
+
+Scripts that read live repositories are installed with the package, in
+`system.file("examples", package = "arraylake")`. They assume your first
+organisation is subscribed to the listing used.
+
+| script | shows |
+|---|---|
+| `engines.R` | the same array opened with pizzarr, tabularberg and gdalraster (GDAL >= 3.14), including S3 keys, custom endpoints and virtual chunks |
+| `eorca12-casey.R` | sea ice around Casey station, from the eORCA12 grid with its 2D coordinates `glamt` and `gphit` |
+| `goes16.R` | a full disc of GOES-16 band 1, from virtual chunks in NOAA's bucket |
+
+pizzarr 0.2.2 cannot read the GOES-16 virtual chunks through its own
+`IcechunkStore`, so `al_pizzarr_store()` opens that repository but does not
+read its imagery. Use tabularberg or GDAL for it.
 
 ## Access patterns
 
@@ -77,7 +95,8 @@ seen:
 | `r2_customer_managed_role` | temporary keys | needs the endpoint in `endpoint` |
 | `hmac` | static keys, no session token | |
 
-`al_setenv()` maps all four onto the standard `AWS_*` environment variables.
+`al_setenv()` maps all four onto the standard `AWS_*` environment variables,
+replacing any you have set; `al_unsetenv()` puts yours back.
 The object returned by `al_open()` contains those credentials, so do not
 print or save it.
 
