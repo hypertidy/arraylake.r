@@ -31,8 +31,8 @@ pip install arraylake
 arraylake auth login
 ```
 
-The cached login is short-lived and is not refreshed from R. If requests
-start failing with HTTP 401, run `arraylake repo list <org>` and try again.
+The cached login lasts about an hour. It is refreshed automatically with
+the stored refresh token, and `al_refresh()` forces a refresh.
 
 ## What you can list
 
