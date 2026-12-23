@@ -1,0 +1,23 @@
+Package: arraylake
+Title: Enumerate 'Arraylake' Repositories and Open Them with 'Icechunk' Readers
+Version: 0.0.0.9000
+Authors@R: 
+    person("Michael", "Sumner", email = "MAINTAINER_EMAIL", role = c("aut", "cre"))
+Description: Lists the organisations and repositories an 'Arraylake' account can
+    see, resolves each repository to its object-store location and temporary
+    credentials, and walks the server-side description of groups and arrays.
+    Helpers hand a resolved repository to 'Icechunk'-capable readers. This is
+    an unofficial client of an undocumented web API.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.2
+URL: https://github.com/hypertidy/arraylake.r
+BugReports: https://github.com/hypertidy/arraylake.r/issues
+Imports: 
+    httr2,
+    jsonlite
+Suggests: 
+    arrow,
+    pizzarr
+Additional_repositories: https://zarr-developers.r-universe.dev
