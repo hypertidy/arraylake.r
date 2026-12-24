@@ -15,13 +15,18 @@ client, which are not documented as a public API and may change.
 pak::pak("hypertidy/arraylake.r")
 ```
 
-Reading data needs an Icechunk-capable reader. The pizzarr helpers need the
-r-universe build:
+Reading data needs an Icechunk-capable reader. The pizzarr helpers need its
+`IcechunkStore`, which is not yet in a published build: neither CRAN nor
+r-universe has it as of December 2026. Until the next pizzarr release, install
+the branch used here, which needs a Rust toolchain:
 
 ```r
-install.packages("pizzarr",
-  repos = c("https://zarr-developers.r-universe.dev", "https://cloud.r-project.org"))
+pak::pak("mdsumner/pizzarr@codecs-shuffle-zlib")
 ```
+
+New to Icechunk? Start with
+[Read a public Icechunk store from R, three ways](https://hypertidy.github.io/tabularberg/articles/three-readers.html),
+which needs no login.
 
 ## Authentication
 

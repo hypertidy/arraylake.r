@@ -33,6 +33,7 @@ call \code{al_unsetenv()} when finished with it to restore your own.
 restore the environment when they finish.
 }
 \details{
-These need the r-universe build of pizzarr, which includes the Rust
-backend. Values are returned as stored: packed integers are not scaled.
+These need a pizzarr with \code{IcechunkStore}, which is not yet in a published
+build; see the README for how to install one. Values are returned as stored:
+packed integers are not scaled.
 }

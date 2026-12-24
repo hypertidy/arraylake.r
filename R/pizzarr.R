@@ -7,8 +7,9 @@
 #' `al_pizzarr_read()` reads one whole array, so use it on small ones. Both
 #' restore the environment when they finish.
 #'
-#' These need the r-universe build of pizzarr, which includes the Rust
-#' backend. Values are returned as stored: packed integers are not scaled.
+#' These need a pizzarr with `IcechunkStore`, which is not yet in a published
+#' build; see the README for how to install one. Values are returned as stored:
+#' packed integers are not scaled.
 #'
 #' @param o result of [al_open()]
 #' @param org organisation name
