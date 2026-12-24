@@ -87,6 +87,7 @@ shows their output.
 |---|---|
 | `engines.R` | the same array opened with pizzarr, tabularberg and gdalraster (GDAL >= 3.14), including S3 keys, custom endpoints and virtual chunks |
 | `eorca12-casey.R` | sea ice around Casey station, from the eORCA12 grid with its 2D coordinates `glamt` and `gphit` |
+| `casey-amsr2.R` | the same area against AMSR2 satellite sea ice from a public Icechunk store; see the [article](https://hypertidy.github.io/arraylake.r/articles/sea-ice.html) |
 | `goes16.R` | a full disc of GOES-16 band 1, from virtual chunks in NOAA's bucket |
 
 pizzarr 0.2.2 cannot read the GOES-16 virtual chunks through its own

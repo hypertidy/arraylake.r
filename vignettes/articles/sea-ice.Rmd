@@ -1,0 +1,156 @@
+---
+title: "Sea ice at Casey: a model against a satellite"
+---
+
+<!-- Precomputed: edit sea-ice.Rmd.orig or inst/examples/casey-amsr2.R, then run
+     vignettes/precompute.R (needs a login and the network). sea-ice.Rmd is
+     generated. -->
+
+
+
+Two Icechunk repositories describe the sea ice around Casey station in
+mid-October 2026. One is an ocean model on Arraylake; the other is satellite
+data in a public store that needs no login. This article reads the same five
+days from each and compares them. The code is one script,
+[`casey-amsr2.R`](https://github.com/hypertidy/arraylake.r/blob/main/inst/examples/casey-amsr2.R).
+
+| | Model | Satellite |
+|---|---|---|
+| Source | NOC eORCA12, forced by ERA5 | University of Bremen ASI AMSR2 v5.4 |
+| Access | Arraylake login | public, on [Source Cooperative](https://source.coop/ausantarctic/ausantarctic-scratch) |
+| Chunks | stored in the repository | virtual, in Bremen's netCDF files |
+| Grid | 1/12 degree, curvilinear | 3.125 km, polar stereographic |
+| Time | 5 day means | daily |
+
+## The model
+
+
+``` r
+library(arraylake)
+casey <- c(lon = 110.528, lat = -66.282)
+
+o <- al_open(al_orgs()[1], "eorca12-era5v1-5d-subscription")
+store <- al_pizzarr_store(o)
+s <- pizzarr::slice
+j <- s(700, 1300)   # a window of the grid that includes Casey
+i <- s(200, 800)
+read <- function(name, ...) {
+  a <- pizzarr::zarr_open_array(store, path = paste0("gridT/", name))
+  drop(a$get_item(list(...))$data)
+}
+lon <- read("glamt", j, i)
+lat <- read("gphit", j, i)
+sea <- read("tmaskutil", j, i) == 1
+
+# each time step is a mean over 5 days, labelled with the middle
+time <- pizzarr::zarr_open_array(store, path = "gridT/time_counter")$as.array()
+middle <- as.Date(as.POSIXct(time, origin = "1900-01-01", tz = "UTC"))
+n <- which(middle == as.Date("2026-10-15"))
+model <- read("siconc", s(n, n), j, i)
+model[!sea] <- NA
+al_unsetenv()
+days <- middle[n] + -2:2
+days
+#> [1] "2026-10-13" "2026-10-14" "2026-10-15" "2026-10-16" "2026-10-17"
+```
+
+## The satellite
+
+
+``` r
+library(tabularberg)
+amsr2 <- "https://data.source.coop/ausantarctic/ausantarctic-scratch/seaice/asi-amsr2-v5.4-daily-south/icechunk"
+repo <- ic_repo_open(amsr2, authorize = "https://data.seaice.uni-bremen.de/")
+session <- ic_session_readonly(repo, branch = "main")
+coord <- function(name) {
+  pizzarr::zarr_open_array(ic_pizzarr_store(session), path = name)$as.array()
+}
+x <- coord("x")
+y <- coord("y")
+step <- match(days, as.Date("1970-01-01") + coord("time"))
+
+# where the model cells and the station are, on the satellite's grid
+to_xy <- function(lon, lat) {
+  gdalraster::transform_xy(cbind(c(lon), c(lat)), "EPSG:4326", "EPSG:3976")
+}
+xy <- to_xy(lon, lat)
+at <- to_xy(casey[["lon"]], casey[["lat"]])
+half <- 400e3
+near <- abs(y - at[2]) < half * 1.5
+rows <- which(near)
+```
+
+The store's metadata says which days and pixels to read. Reading them is less
+convenient:
+
+
+``` r
+# The source files are compressed one row at a time, so every row is a separate
+# request. Ask for a few at once: the server refuses hundreds together.
+decode <- function(raw) {
+  b <- as.vector(matrix(memDecompress(raw, "gzip"), 4, byrow = TRUE))
+  readBin(b, "double", length(x), size = 4, endian = "little")
+}
+read_day <- function(step) {
+  keys <- sprintf("z/c/%d/%d/0", step - 1L, rows - 1L)
+  batches <- split(keys, (seq_along(keys) - 1) %/% 20)
+  raws <- do.call(c, lapply(unname(batches), function(k) ic_get_many(session, k)))
+  t(vapply(raws, decode, numeric(length(x)), USE.NAMES = FALSE)) / 100
+}
+took <- system.time(ice <- lapply(step, read_day))[["elapsed"]]
+cat(length(step) * length(rows), "requests in", round(took), "seconds\n")
+#> 1920 requests in 32 seconds
+ice <- Reduce(`+`, ice) / length(ice)   # missing on any day is missing
+```
+
+## Compare
+
+Each model cell is given the satellite pixel that contains its centre. Only
+cells with a value in both are counted.
+
+
+``` r
+# the satellite pixel that contains each model cell's centre
+row <- findInterval(xy[, 2], y - 3125 / 2) - rows[1] + 1
+col <- findInterval(xy[, 1], x - 3125 / 2)
+ok <- row >= 1 & row <= length(rows) & col >= 1 & col <= length(x)
+satellite <- model * NA
+satellite[ok] <- ice[cbind(row, col)[ok, ]]
+
+# distances from the station in km, with north up
+turn <- atan2(at[1], at[2])
+dx <- (xy[, 1] * cos(turn) - xy[, 2] * sin(turn)) / 1000
+dy <- (xy[, 1] * sin(turn) + xy[, 2] * cos(turn) - sqrt(sum(at^2))) / 1000
+inside <- abs(dx) < half / 1000 & abs(dy) < half / 1000
+both <- inside & !is.na(model) & !is.na(satellite)
+d <- (model - satellite)[both]
+c(cells = sum(both), model = mean(model[both]), satellite = mean(satellite[both]),
+  difference = mean(d), rmse = sqrt(mean(d^2)),
+  correlation = cor(model[both], satellite[both])) |> round(2)
+#>       cells       model   satellite  difference        rmse correlation 
+#>    19144.00        0.90        0.79        0.11        0.21        0.45
+```
+
+<img src="figures/sea-ice-map-1.png" alt="Three maps within 400 km of Casey station: modelled ice fraction, high almost everywhere; satellite ice fraction, with low values beside Casey, in patches along the coast and in the north; and their difference."  />
+
+The difference is not spread evenly. The satellite has areas of low ice
+concentration against the coast, the largest immediately west of Casey, and
+looser ice in the north. The model has nearly complete ice in both, apart from
+a strip about one cell wide along the coast.
+
+This is one five-day period, so it says nothing about how the model does in
+general. The satellite is not the truth either: passive microwave estimates
+are less certain near the coast, over thin ice, and where the weather
+interferes. Pale grey marks model ocean where the satellite product has no
+value on at least one of the days.
+
+## Chunks matter
+
+Bremen's netCDF files are compressed one row at a time, and a virtual store can
+only offer the chunks that are there. Each row is a separate request: 2656 for
+a whole day. Asked for a few hundred at once, the server returned errors, which
+is why the script asks for 20.
+
+A whole day's file is only about 5 MB, and downloads in a few seconds. The same
+data rewritten in square tiles, as Cloud Optimized GeoTIFF for example, would
+need only a handful of requests for a region like this one.
