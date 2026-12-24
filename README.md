@@ -1,5 +1,7 @@
 # arraylake
 
+[![check](https://github.com/hypertidy/arraylake.r/actions/workflows/check.yaml/badge.svg)](https://github.com/hypertidy/arraylake.r/actions/workflows/check.yaml)
+
 Enumerate the Arraylake repositories an account can see, from R, and hand
 them to Icechunk-capable readers.
 
@@ -72,6 +74,9 @@ al_unsetenv()  # restore your own AWS_* variables
 Scripts that read live repositories are installed with the package, in
 `system.file("examples", package = "arraylake")`. They assume your first
 organisation is subscribed to the listing used.
+The article
+[One repository, three engines](https://hypertidy.github.io/arraylake.r/articles/engines.html)
+shows their output.
 
 | script | shows |
 |---|---|

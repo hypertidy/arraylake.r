@@ -1,0 +1,187 @@
+---
+title: "One repository, three engines"
+---
+
+<!-- Precomputed: edit engines.Rmd.orig, then run vignettes/precompute.R
+     (needs a login and the network). engines.Rmd is generated. -->
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", error = FALSE,
+                      fig.path = "figures/engines-", dpi = 120,
+                      message = FALSE, warning = FALSE, fig.cap = "")
+options(width = 90)
+example <- function(f) readLines(system.file("examples", f, package = "arraylake", mustWork = TRUE))
+engines <- example("engines.R")
+from <- grep("^al_tabularberg <- ", engines)
+to <- grep("sys.nframe", engines, fixed = TRUE)
+helpers <- engines[from:(to - 1)]
+# open_repo() is defined in precompute.R; it records secrets to search for
+```
+
+arraylake finds repositories and resolves them to storage; it does not read
+arrays. This article opens the same repositories with three Icechunk readers
+and checks that they return the same values:
+
+- [pizzarr](https://github.com/zarr-developers/pizzarr), through
+  `al_pizzarr_store()`
+- [tabularberg](https://hypertidy.github.io/tabularberg/)
+- GDAL's Icechunk driver (GDAL 3.14 or later), through
+  [gdalraster](https://firelab.github.io/gdalraster/)
+
+The output below was computed with a real login. To run it yourself you need
+your own, and an organisation subscribed to the two Marketplace listings used.
+
+```{r versions}
+library(arraylake)
+for (p in c("pizzarr", "tabularberg", "gdalraster")) {
+  cat(p, format(packageVersion(p)), "\n")
+}
+gdalraster::gdal_version()[4]
+```
+
+## Resolve a repository
+
+```{r, eval = FALSE}
+org <- al_orgs()[1]
+o <- al_open(org, "eorca12-era5v1-5d-subscription")
+```
+
+```{r, include = FALSE}
+o <- open_repo("eorca12-era5v1-5d-subscription")
+```
+
+```{r}
+al_uri(o)
+o$repo_bucket$extra_config$endpoint_url
+```
+
+This is a 1/12 degree ocean model hindcast in an anonymous bucket that is not
+on AWS, so readers need its endpoint. In general `o` also holds temporary keys.
+Do not print or save it whole.
+
+## pizzarr
+
+`al_pizzarr_store()` passes keys through the `AWS_*` environment variables.
+`al_unsetenv()` puts your own back.
+
+```{r pizzarr}
+store <- al_pizzarr_store(o)
+g <- pizzarr::zarr_open_group(store, path = "gridT")
+invisible(g$tree())
+```
+
+The grid is curvilinear: `glamt` and `gphit` are the 2D longitudes and
+latitudes.
+
+```{r pizzarr-read}
+lon_pizzarr <- pizzarr::zarr_open_array(store, path = "gridT/glamt")$as.array()
+al_unsetenv()
+dim(lon_pizzarr)
+```
+
+## Helpers for the other two
+
+tabularberg takes storage and credentials as arguments. GDAL takes options,
+set here per bucket so that repositories with different keys can be open
+together. These functions are not exported; they are in
+`system.file("examples", "engines.R", package = "arraylake")`.
+
+```{r helpers, code = helpers}
+```
+
+## tabularberg
+
+A read-only session on a branch, decoded by pizzarr:
+
+```{r tabularberg}
+session <- tabularberg::ic_session_readonly(al_tabularberg(o), branch = "main")
+a <- pizzarr::zarr_open_array(tabularberg::ic_pizzarr_store(session),
+                              path = "gridT/glamt")
+lon_tabularberg <- a$as.array()
+all.equal(lon_pizzarr, lon_tabularberg)
+```
+
+## gdalraster
+
+GDAL returns a vector with the last dimension varying fastest:
+
+```{r gdalraster}
+dsn <- al_gdal(o)
+dsn
+r <- gdalraster::mdim_read(dsn, "/gridT/glamt")
+lon_gdal <- matrix(r, nrow = 3605, ncol = 4320, byrow = TRUE)
+al_gdal_clear(o)
+all.equal(lon_pizzarr, lon_gdal)
+```
+
+## Sea ice at Casey station
+
+With the coordinates known, a window of the grid can be mapped. The script is
+[`eorca12-casey.R`](https://github.com/hypertidy/arraylake.r/blob/main/inst/examples/eorca12-casey.R).
+
+```{r casey, echo = FALSE, fig.width = 8, fig.height = 7, fig.alt = "Map of modelled sea ice fraction within 400 km of Casey station, Antarctica: high ice cover offshore, with narrow strips of lower cover along the coast."}
+code <- sub("al_open(al_orgs()[1], ", "open_repo(", example("eorca12-casey.R"), fixed = TRUE)
+eval(parse(text = code), new.env(parent = environment()))
+```
+
+## Virtual chunks
+
+The GOES-16 repository holds references only. Its pixels stay in NOAA's netCDF
+files in another bucket, which each reader must be told it may use.
+
+```{r, eval = FALSE}
+o <- al_open(org, "goes-16-subscription")
+```
+
+```{r, include = FALSE}
+o <- open_repo("goes-16-subscription")
+```
+
+```{r goes}
+names(o$virtual_chunk_credentials)
+name <- "ABI-L2-MCMIPF/post-2023-04-19/CMI_C01"
+
+session <- tabularberg::ic_session_readonly(al_tabularberg(o), branch = "main")
+a <- pizzarr::zarr_open_array(tabularberg::ic_pizzarr_store(session), path = name)
+a$get_shape()
+s <- pizzarr::slice
+chunk <- drop(a$get_item(list(s(50074, 50074), s(2713, 2938), s(2713, 2938)))$data)
+range(chunk)
+
+r <- gdalraster::mdim_read(al_gdal(o), paste0("/", name),
+                           start = c(50073, 2712, 2712), count = c(1, 226, 226))
+al_gdal_clear(o)
+all.equal(chunk, matrix(r, 226, 226, byrow = TRUE))
+```
+
+Values are as stored: packed integers, without the scale factor. pizzarr
+starts counting at 1 and GDAL at 0.
+
+A full disc is 576 chunks. tabularberg fetches them concurrently:
+
+```{r fetch}
+tile <- expand.grid(x = 0:23, y = 0:23)
+keys <- sprintf("%s/c/50073/%d/%d", name, tile$y, tile$x)
+system.time(raws <- tabularberg::ic_get_many(session, keys))[["elapsed"]]  # seconds
+sum(lengths(raws)) / 1e6  # megabytes
+```
+
+[`goes16.R`](https://github.com/hypertidy/arraylake.r/blob/main/inst/examples/goes16.R)
+decodes and draws them.
+
+```{r disc, echo = FALSE, results = "hide", fig.width = 7, fig.height = 7.4, fig.alt = "GOES-16 full disc image of the Americas in band 1, with Palmer Station marked near the southern edge."}
+code <- sub("al_open(al_orgs()[1], ", "open_repo(", example("goes16.R"), fixed = TRUE)
+eval(parse(text = code), new.env(parent = environment()))
+```
+
+## Which one
+
+| | pizzarr | tabularberg | gdalraster |
+|---|---|---|---|
+| Keys | environment | arguments | options per bucket |
+| GOES-16 virtual chunks | fails (0.2.2) | yes | yes |
+| Many chunks at once | not tested | concurrent | one at a time for GOES-16 |
+
+With pizzarr 0.2.2's own store, the GOES-16 chunks give "error fetching virtual
+reference" even with NOAA's bucket authorised. The cause is not known. Reading
+them through `tabularberg::ic_pizzarr_store()`, as above, works.

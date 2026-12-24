@@ -11,7 +11,8 @@ Description: Lists the organisations and repositories an 'Arraylake' account can
 License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
-URL: https://github.com/hypertidy/arraylake.r
+URL: https://hypertidy.github.io/arraylake.r/,
+    https://github.com/hypertidy/arraylake.r
 BugReports: https://github.com/hypertidy/arraylake.r/issues
 Imports: 
     httr2,
@@ -22,5 +23,6 @@ Suggests:
     withr,
     yaml
 Additional_repositories: https://zarr-developers.r-universe.dev
+Config/Needs/website: pkgdown, rmarkdown
 Config/testthat/edition: 3
 Config/roxygen2/version: 8.1.1
