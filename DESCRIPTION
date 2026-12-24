@@ -2,7 +2,7 @@ Package: arraylake
 Title: Enumerate 'Arraylake' Repositories and Open Them with 'Icechunk' Readers
 Version: 0.0.0.9000
 Authors@R: 
-    person("Michael", "Sumner", email = "MAINTAINER_EMAIL", role = c("aut", "cre"))
+    person("Michael", "Sumner", email = "mdsumner@gmail.com", role = c("aut", "cre"))
 Description: Lists the organisations and repositories an 'Arraylake' account can
     see, resolves each repository to its object-store location and temporary
     credentials, and walks the server-side description of groups and arrays.
@@ -11,13 +11,16 @@ Description: Lists the organisations and repositories an 'Arraylake' account can
 License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
-RoxygenNote: 7.3.2
 URL: https://github.com/hypertidy/arraylake.r
 BugReports: https://github.com/hypertidy/arraylake.r/issues
 Imports: 
     httr2,
     jsonlite
 Suggests: 
-    arrow,
-    pizzarr
+    pizzarr,
+    testthat (>= 3.0.0),
+    withr,
+    yaml
 Additional_repositories: https://zarr-developers.r-universe.dev
+Config/testthat/edition: 3
+Config/roxygen2/version: 8.1.1

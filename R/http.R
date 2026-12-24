@@ -1,4 +1,31 @@
-.al_api <- function() getOption("arraylake.api", "https://api.earthmover.io")
+.al_api <- function() getOption("arraylake.api", .al_default_api)
+.al_default_api <- "https://api.earthmover.io"
+
+# Where the Python client caches the login for the current endpoint: the
+# configured service.token_path, else one file per endpoint. A login must
+# never be sent to, or refreshed against, a different endpoint.
+.al_token_path <- function(api = .al_api()) {
+  configured <- .al_config_token_path()
+  if (!is.null(configured)) return(configured)
+  if (sub("/+$", "", api) == .al_default_api) return("~/.arraylake/token.json")
+  host <- sub("/.*$", "", sub("^[A-Za-z][A-Za-z0-9+.-]*://", "", api))
+  file.path("~/.arraylake/tokens",
+            paste0(gsub("[^A-Za-z0-9._-]", "_", host), ".json"))
+}
+
+# service.token_path from the environment or the client's config.yaml, or NULL
+.al_config_token_path <- function() {
+  env <- Sys.getenv("ARRAYLAKE_SERVICE__TOKEN_PATH")
+  if (nzchar(env)) return(env)
+  cfg <- file.path(Sys.getenv("ARRAYLAKE_CONFIG", "~/.config/arraylake"),
+                   "config.yaml")
+  if (!file.exists(cfg)) return(NULL)
+  # the client writes a fully commented file, so yaml is rarely needed
+  if (!any(grepl("^[^#]*token_path", readLines(cfg, warn = FALSE)))) return(NULL)
+  .need("yaml")
+  path <- yaml::read_yaml(cfg)$service$token_path
+  if (is.null(path) || !nzchar(path)) NULL else path
+}
 
 #' Arraylake token
 #'
@@ -11,10 +38,17 @@
 #' and the file is rewritten, in the same way the Python client does, so the
 #' two clients keep sharing one login. `al_refresh()` forces that refresh.
 #'
-#' @param path path to the cached login file
+#' Logins are kept per endpoint, as in the Python client. The default endpoint
+#' uses `~/.arraylake/token.json`; any other, set with
+#' `options(arraylake.api = )`, uses `~/.arraylake/tokens/<host>.json`. The
+#' client's `service.token_path` setting overrides both, from
+#' `ARRAYLAKE_SERVICE__TOKEN_PATH` or its `config.yaml`.
+#'
+#' @param path path to the cached login file; by default the Python client's
+#'   file for the current endpoint
 #' @return a string; `al_refresh()` returns the file path, invisibly
 #' @export
-al_token <- function(path = "~/.arraylake/token.json") {
+al_token <- function(path = .al_token_path()) {
   tok <- Sys.getenv("ARRAYLAKE_TOKEN")
   if (nzchar(tok)) return(tok)
   path <- path.expand(path)
@@ -33,7 +67,7 @@ al_token <- function(path = "~/.arraylake/token.json") {
 
 #' @rdname al_token
 #' @export
-al_refresh <- function(path = "~/.arraylake/token.json") {
+al_refresh <- function(path = .al_token_path()) {
   path <- path.expand(path)
   tokens <- jsonlite::read_json(path)
   if (is.null(tokens$refresh_token)) {
@@ -57,10 +91,27 @@ al_refresh <- function(path = "~/.arraylake/token.json") {
          "); run `arraylake auth login`", call. = FALSE)
   }
   new <- httr2::resp_body_json(resp)
-  # keep the stored refresh token unless a new one is issued
+  # keep stored values, such as the refresh token, unless new ones are issued
+  new <- .drop_null(new)
   for (k in names(new)) tokens[[k]] <- new[[k]]
-  jsonlite::write_json(tokens, path, auto_unbox = TRUE)
-  Sys.chmod(path, "600")
+  .write_private_json(tokens, path)
+  invisible(path)
+}
+
+# Replace a JSON file in one step, readable by the owner only. The temporary
+# file is in the same directory so that the rename is atomic.
+.write_private_json <- function(x, path) {
+  path <- normalizePath(path, mustWork = FALSE)  # write through symlinks
+  tmp <- tempfile(".token-", dirname(path))
+  old <- Sys.umask("077")
+  on.exit({
+    Sys.umask(old)
+    unlink(tmp)
+  })
+  jsonlite::write_json(x, tmp, auto_unbox = TRUE, null = "null", digits = NA)
+  if (!file.rename(tmp, path)) {
+    stop("could not replace ", path, call. = FALSE)
+  }
   invisible(path)
 }
 
