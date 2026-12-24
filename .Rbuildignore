@@ -5,3 +5,7 @@
 ^data-raw$
 ^\.github$
 ^.*\.parquet$
+^_pkgdown\.yml$
+^docs$
+^pkgdown$
+^vignettes$

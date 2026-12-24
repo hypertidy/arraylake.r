@@ -1,0 +1,279 @@
+---
+title: "One repository, three engines"
+---
+
+<!-- Precomputed: edit engines.Rmd.orig, then run vignettes/precompute.R
+     (needs a login and the network). engines.Rmd is generated. -->
+
+
+
+arraylake finds repositories and resolves them to storage; it does not read
+arrays. This article opens the same repositories with three Icechunk readers
+and checks that they return the same values:
+
+- [pizzarr](https://github.com/zarr-developers/pizzarr), through
+  `al_pizzarr_store()`
+- [tabularberg](https://hypertidy.github.io/tabularberg/)
+- GDAL's Icechunk driver (GDAL 3.14 or later), through
+  [gdalraster](https://firelab.github.io/gdalraster/)
+
+The output below was computed with a real login. To run it yourself you need
+your own, and an organisation subscribed to the two Marketplace listings used.
+
+
+``` r
+library(arraylake)
+for (p in c("pizzarr", "tabularberg", "gdalraster")) {
+  cat(p, format(packageVersion(p)), "\n")
+}
+#> pizzarr 0.2.2 
+#> tabularberg 0.2.0 
+#> gdalraster 2.7.0.9080
+gdalraster::gdal_version()[4]
+#> [1] "3.14.0beta2"
+```
+
+## Resolve a repository
+
+
+``` r
+org <- al_orgs()[1]
+o <- al_open(org, "eorca12-era5v1-5d-subscription")
+```
+
+
+
+
+``` r
+al_uri(o)
+#> [1] "s3://npd-eorca12-era5v1/eorca12-era5v1-5d"
+o$repo_bucket$extra_config$endpoint_url
+#> [1] "https://noc-msm-o.s3-ext.jc.rl.ac.uk"
+```
+
+This is a 1/12 degree ocean model hindcast in an anonymous bucket that is not
+on AWS, so readers need its endpoint. In general `o` also holds temporary keys.
+Do not print or save it whole.
+
+## pizzarr
+
+`al_pizzarr_store()` passes keys through the `AWS_*` environment variables.
+`al_unsetenv()` puts your own back.
+
+
+``` r
+store <- al_pizzarr_store(o)
+g <- pizzarr::zarr_open_group(store, path = "gridT")
+invisible(g$tree())
+#> /gridT 
+#> ├── bathymetry (3605, 4320) <f8
+#> ├── deptht (75) <f4
+#> ├── e1t (3605, 4320) <f8
+#> ├── e2t (3605, 4320) <f8
+#> ├── e3t_0 (75, 3605, 4320) <f8
+#> ├── glamt (3605, 4320) <f4
+#> ├── gphit (3605, 4320) <f4
+#> ├── hfds (2686, 3605, 4320) <f4
+#> ├── i (4320) <i8
+#> ├── j (3605) <i8
+#> ├── k (75) <i8
+#> ├── mlotst (2686, 3605, 4320) <f4
+#> ├── siconc (2686, 3605, 4320) <f4
+#> ├── sithick (2686, 3605, 4320) <f4
+#> ├── so_abs (2686, 75, 3605, 4320) <f4
+#> ├── sos_abs (2686, 3605, 4320) <f4
+#> ├── thetao_con (2686, 75, 3605, 4320) <f4
+#> ├── time_counter (2686) <f8
+#> ├── tmask (75, 3605, 4320) |i1
+#> ├── tmaskutil (3605, 4320) |i1
+#> ├── tos_con (2686, 3605, 4320) <f4
+#> ├── wfo (2686, 3605, 4320) <f4
+#> └── zos (2686, 3605, 4320) <f4
+```
+
+The grid is curvilinear: `glamt` and `gphit` are the 2D longitudes and
+latitudes.
+
+
+``` r
+lon_pizzarr <- pizzarr::zarr_open_array(store, path = "gridT/glamt")$as.array()
+al_unsetenv()
+dim(lon_pizzarr)
+#> [1] 3605 4320
+```
+
+## Helpers for the other two
+
+tabularberg takes storage and credentials as arguments. GDAL takes options,
+set here per bucket so that repositories with different keys can be open
+together. These functions are not exported; they are in
+`system.file("examples", "engines.R", package = "arraylake")`.
+
+
+``` r
+al_tabularberg <- function(o) {
+  k <- o$repo_credentials
+  x <- o$repo_bucket$extra_config
+  cred <- if (is.null(k)) {
+    tabularberg::ic_cred_s3("anonymous")
+  } else {
+    tabularberg::ic_cred_s3("static", k$aws_access_key_id,
+                            k$aws_secret_access_key, k$aws_session_token)
+  }
+  storage <- tabularberg::ic_storage_s3(
+    o$repo_bucket$name, o$repo_prefix, region = x$region_name,
+    endpoint_url = x$endpoint_url, anonymous = is.null(k), credentials = cred)
+  # virtual chunks live in other buckets, each of which must be authorised;
+  # the ones seen so far are public
+  prefixes <- names(o$virtual_chunk_credentials)
+  authorize <- if (length(prefixes)) {
+    stats::setNames(rep(list(tabularberg::ic_cred_s3("anonymous")),
+                        length(prefixes)), prefixes)
+  }
+  tabularberg::ic_repo_open(storage, authorize = authorize)
+}
+
+## ---- GDAL: options are set per bucket, so two repositories can coexist ----
+al_gdal <- function(o) {
+  k <- o$repo_credentials
+  x <- o$repo_bucket$extra_config
+  bucket <- paste0("/vsis3/", o$repo_bucket$name)
+  opt <- function(path, key, value) {
+    if (!is.null(value)) gdalraster::vsi_set_path_option(path, key, value)
+  }
+  if (is.null(k)) opt(bucket, "AWS_NO_SIGN_REQUEST", "YES")
+  opt(bucket, "AWS_ACCESS_KEY_ID", k$aws_access_key_id)
+  opt(bucket, "AWS_SECRET_ACCESS_KEY", k$aws_secret_access_key)
+  opt(bucket, "AWS_SESSION_TOKEN", k$aws_session_token)
+  opt(bucket, "AWS_REGION", x$region_name)
+  if (!is.null(x$endpoint_url)) {
+    # GDAL wants a bare host name, and path-style URLs off AWS
+    opt(bucket, "AWS_S3_ENDPOINT", sub("^https://", "", x$endpoint_url))
+    opt(bucket, "AWS_VIRTUAL_HOSTING", "FALSE")
+  }
+  for (p in names(o$virtual_chunk_credentials)) {
+    v <- sub("/+$", "", sub("^s3://", "/vsis3/", p))
+    opt(v, "AWS_NO_SIGN_REQUEST", "YES")
+    opt(v, "AWS_REGION", o$virtual_chunk_credentials[[p]]$region)
+  }
+  paste0("ICECHUNK:", bucket, "/", o$repo_prefix)
+}
+
+# forget the options, and with them the keys, that al_gdal() set
+al_gdal_clear <- function(o) {
+  used <- c(paste0("s3://", o$repo_bucket$name),
+            names(o$virtual_chunk_credentials))
+  for (p in sub("/+$", "", sub("^s3://", "/vsis3/", used))) {
+    gdalraster::vsi_clear_path_options(p)
+  }
+}
+
+```
+
+## tabularberg
+
+A read-only session on a branch, decoded by pizzarr:
+
+
+``` r
+session <- tabularberg::ic_session_readonly(al_tabularberg(o), branch = "main")
+a <- pizzarr::zarr_open_array(tabularberg::ic_pizzarr_store(session),
+                              path = "gridT/glamt")
+lon_tabularberg <- a$as.array()
+all.equal(lon_pizzarr, lon_tabularberg)
+#> [1] TRUE
+```
+
+## gdalraster
+
+GDAL returns a vector with the last dimension varying fastest:
+
+
+``` r
+dsn <- al_gdal(o)
+dsn
+#> [1] "ICECHUNK:/vsis3/npd-eorca12-era5v1/eorca12-era5v1-5d"
+r <- gdalraster::mdim_read(dsn, "/gridT/glamt")
+lon_gdal <- matrix(r, nrow = 3605, ncol = 4320, byrow = TRUE)
+al_gdal_clear(o)
+all.equal(lon_pizzarr, lon_gdal)
+#> [1] TRUE
+```
+
+## Sea ice at Casey station
+
+With the coordinates known, a window of the grid can be mapped. The script is
+[`eorca12-casey.R`](https://github.com/hypertidy/arraylake.r/blob/main/inst/examples/eorca12-casey.R).
+
+
+```
+#> 2026-10-15: nearest ocean cell 110.5000, -66.2797 (1.3 km), ice fraction 0.51, SST -1.88 C
+```
+
+<img src="figures/engines-casey-1.png" alt="Map of modelled sea ice fraction within 400 km of Casey station, Antarctica: high ice cover offshore, with narrow strips of lower cover along the coast."  />
+
+## Virtual chunks
+
+The GOES-16 repository holds references only. Its pixels stay in NOAA's netCDF
+files in another bucket, which each reader must be told it may use.
+
+
+``` r
+o <- al_open(org, "goes-16-subscription")
+```
+
+
+
+
+``` r
+names(o$virtual_chunk_credentials)
+#> [1] "s3://noaa-goes16/"
+name <- "ABI-L2-MCMIPF/post-2023-04-19/CMI_C01"
+
+session <- tabularberg::ic_session_readonly(al_tabularberg(o), branch = "main")
+a <- pizzarr::zarr_open_array(tabularberg::ic_pizzarr_store(session), path = name)
+a$get_shape()
+#> [1] 102988   5424   5424
+s <- pizzarr::slice
+chunk <- drop(a$get_item(list(s(50074, 50074), s(2713, 2938), s(2713, 2938)))$data)
+range(chunk)
+#> [1]  332 3943
+
+r <- gdalraster::mdim_read(al_gdal(o), paste0("/", name),
+                           start = c(50073, 2712, 2712), count = c(1, 226, 226))
+al_gdal_clear(o)
+all.equal(chunk, matrix(r, 226, 226, byrow = TRUE))
+#> [1] TRUE
+```
+
+Values are as stored: packed integers, without the scale factor. pizzarr
+starts counting at 1 and GDAL at 0.
+
+A full disc is 576 chunks. tabularberg fetches them concurrently:
+
+
+``` r
+tile <- expand.grid(x = 0:23, y = 0:23)
+keys <- sprintf("%s/c/50073/%d/%d", name, tile$y, tile$x)
+system.time(raws <- tabularberg::ic_get_many(session, keys))[["elapsed"]]  # seconds
+#> [1] 7.684
+sum(lengths(raws)) / 1e6  # megabytes
+#> [1] 27.70163
+```
+
+[`goes16.R`](https://github.com/hypertidy/arraylake.r/blob/main/inst/examples/goes16.R)
+decodes and draws them.
+
+<img src="figures/engines-disc-1.png" alt="GOES-16 full disc image of the Americas in band 1, with Palmer Station marked near the southern edge."  />
+
+## Which one
+
+| | pizzarr | tabularberg | gdalraster |
+|---|---|---|---|
+| Keys | environment | arguments | options per bucket |
+| GOES-16 virtual chunks | fails (0.2.2) | yes | yes |
+| Many chunks at once | not tested | concurrent | one at a time for GOES-16 |
+
+With pizzarr 0.2.2's own store, the GOES-16 chunks give "error fetching virtual
+reference" even with NOAA's bucket authorised. The cause is not known. Reading
+them through `tabularberg::ic_pizzarr_store()`, as above, works.

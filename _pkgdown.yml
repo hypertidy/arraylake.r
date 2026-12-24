@@ -1,0 +1,37 @@
+url: https://hypertidy.github.io/arraylake.r/
+template:
+  bootstrap: 5
+
+navbar:
+  structure:
+    left: [intro, reference, articles]
+    right: [search, github]
+
+articles:
+  - title: Articles
+    navbar: ~
+    contents:
+      - articles/engines
+
+reference:
+  - title: Login
+    contents:
+      - al_token
+  - title: Find repositories
+    desc: What an account can see, and what is in it.
+    contents:
+      - al_orgs
+      - al_repos
+      - al_catalogue
+      - al_node
+      - al_walk
+  - title: Open a repository
+    desc: Resolve it to storage and credentials, and hand it to a reader.
+    contents:
+      - al_open
+      - al_uri
+      - al_setenv
+      - al_pizzarr_store
+  - title: Web API
+    contents:
+      - al
