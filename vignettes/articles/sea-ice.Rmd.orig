@@ -1,0 +1,79 @@
+---
+title: "Sea ice at Casey: a model against a satellite"
+---
+
+<!-- Precomputed: edit sea-ice.Rmd.orig or inst/examples/casey-amsr2.R, then run
+     vignettes/precompute.R (needs a login and the network). sea-ice.Rmd is
+     generated. -->
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", error = FALSE,
+                      fig.path = "figures/sea-ice-", dpi = 130, fig.cap = "",
+                      message = FALSE, warning = FALSE)
+options(width = 90)
+knitr::read_chunk(system.file("examples", "casey-amsr2.R", package = "arraylake",
+                              mustWork = TRUE))
+```
+
+Two Icechunk repositories describe the sea ice around Casey station in
+mid-October 2026. One is an ocean model on Arraylake; the other is satellite
+data in a public store that needs no login. This article reads the same five
+days from each and compares them. The code is one script,
+[`casey-amsr2.R`](https://github.com/hypertidy/arraylake.r/blob/main/inst/examples/casey-amsr2.R).
+
+| | Model | Satellite |
+|---|---|---|
+| Source | NOC eORCA12, forced by ERA5 | University of Bremen ASI AMSR2 v5.4 |
+| Access | Arraylake login | public, on [Source Cooperative](https://source.coop/ausantarctic/ausantarctic-scratch) |
+| Chunks | stored in the repository | virtual, in Bremen's netCDF files |
+| Grid | 1/12 degree, curvilinear | 3.125 km, polar stereographic |
+| Time | 5 day means | daily |
+
+## The model
+
+```{r model}
+```
+
+## The satellite
+
+```{r satellite}
+```
+
+The store's metadata says which days and pixels to read. Reading them is less
+convenient:
+
+```{r fetch}
+```
+
+## Compare
+
+Each model cell is given the satellite pixel that contains its centre. Only
+cells with a value in both are counted.
+
+```{r compare}
+```
+
+```{r map, echo = FALSE, fig.width = 12.5, fig.height = 5.8, fig.alt = "Three maps within 400 km of Casey station: modelled ice fraction, high almost everywhere; satellite ice fraction, with low values beside Casey, in patches along the coast and in the north; and their difference."}
+```
+
+The difference is not spread evenly. The satellite has areas of low ice
+concentration against the coast, the largest immediately west of Casey, and
+looser ice in the north. The model has nearly complete ice in both, apart from
+a strip about one cell wide along the coast.
+
+This is one five-day period, so it says nothing about how the model does in
+general. The satellite is not the truth either: passive microwave estimates
+are less certain near the coast, over thin ice, and where the weather
+interferes. Pale grey marks model ocean where the satellite product has no
+value on at least one of the days.
+
+## Chunks matter
+
+Bremen's netCDF files are compressed one row at a time, and a virtual store can
+only offer the chunks that are there. Each row is a separate request: 2656 for
+a whole day. Asked for a few hundred at once, the server returned errors, which
+is why the script asks for 20.
+
+A whole day's file is only about 5 MB, and downloads in a few seconds. The same
+data rewritten in square tiles, as Cloud Optimized GeoTIFF for example, would
+need only a handful of requests for a region like this one.

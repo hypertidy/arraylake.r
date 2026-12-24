@@ -12,6 +12,7 @@ articles:
     navbar: ~
     contents:
       - articles/engines
+      - articles/sea-ice
 
 reference:
   - title: Login
